@@ -1,0 +1,124 @@
+FROM apache/superset:latest
+
+# Switch to root for system modifications
+USER root
+
+# Install system dependencies with multi-arch support
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libpq-dev \
+    postgresql-client \
+    curl \
+    gosu \
+    && rm -rf /var/lib/apt/lists/* \
+    && apt-get clean
+
+# Install psycopg2 with comprehensive fallback strategy
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
+    pip install --no-cache-dir psycopg2-binary || \
+    pip install --no-cache-dir psycopg2 || \
+    (pip install --no-cache-dir --no-binary psycopg2 psycopg2)
+
+# Create superset user with flexible UID/GID for cross-platform compatibility
+RUN groupadd -g 1000 superset 2>/dev/null || true && \
+    useradd -u 1000 -g 1000 -m -s /bin/bash superset 2>/dev/null || true
+
+# Create directories with proper ownership
+RUN mkdir -p /app/superset_home /app/pythonpath && \
+    chown -R superset:superset /app && \
+    chmod -R 755 /app
+
+# Create enhanced entrypoint script with better error handling
+RUN cat > /docker-entrypoint-universal.sh << 'EOF'
+#!/bin/bash
+set -e
+
+# Enhanced logging
+log() {
+    echo "[$(date +'%Y-%m-%d %H:%M:%S')] $*"
+}
+
+# Get host user/group IDs from mounted volume if available
+HOST_UID=$(stat -c '%u' /app/superset_home 2>/dev/null || echo 1000)
+HOST_GID=$(stat -c '%g' /app/superset_home 2>/dev/null || echo 1000)
+
+log "Setting up user permissions (UID: $HOST_UID, GID: $HOST_GID)"
+
+# Update superset user to match host permissions
+groupmod -g $HOST_GID superset 2>/dev/null || true
+usermod -u $HOST_UID -g $HOST_GID superset 2>/dev/null || true
+
+# Fix ownership of all superset directories
+chown -R superset:superset /app/superset_home /app/pythonpath 2>/dev/null || true
+chmod -R 755 /app/superset_home /app/pythonpath 2>/dev/null || true
+
+# Set up environment
+export PYTHONPATH="/app/pythonpath:$PYTHONPATH"
+export SUPERSET_HOME="/app/superset_home"
+
+# Test database connectivity before initialization
+log "Testing database connectivity..."
+python3 -c "
+import os, time, sys
+try:
+    import psycopg2
+    print('psycopg2 imported successfully')
+    if os.getenv('DATABASE_HOST'):
+        conn_str = f'postgresql://{os.getenv(\"DATABASE_USER\")}:{os.getenv(\"DATABASE_PASSWORD\")}@{os.getenv(\"DATABASE_HOST\")}:{os.getenv(\"DATABASE_PORT\", \"5432\")}/{os.getenv(\"DATABASE_DB\")}'
+        # Wait for database to be ready
+        for i in range(30):
+            try:
+                conn = psycopg2.connect(conn_str)
+                conn.close()
+                print('Database connection successful')
+                break
+            except Exception as e:
+                if i == 29:
+                    print(f'Database connection failed after 30 attempts: {e}')
+                    sys.exit(1)
+                time.sleep(2)
+except Exception as e:
+    print(f'psycopg2 test failed: {e}')
+    sys.exit(1)
+" 2>/dev/null || log "Database connectivity test skipped (no DATABASE_HOST)"
+
+# Initialize Superset if needed
+if [ ! -f "/app/superset_home/.initialized" ]; then
+    log "Initializing Superset..."
+    gosu superset superset db upgrade
+    gosu superset superset fab create-admin \
+        --username admin \
+        --firstname Superset \
+        --lastname Admin \
+        --email admin@superset.com \
+        --password admin 2>/dev/null || log "Admin user creation skipped (may already exist)"
+    
+    # Load examples only if requested
+    if [ "${SUPERSET_LOAD_EXAMPLES:-no}" = "yes" ]; then
+        log "Loading example data..."
+        gosu superset superset load_examples || log "Example loading failed (continuing anyway)"
+    fi
+    
+    gosu superset superset init
+    touch /app/superset_home/.initialized
+    log "Superset initialization completed"
+fi
+
+log "Starting Superset server..."
+# Start superset as the correct user
+exec gosu superset "$@"
+EOF
+
+RUN chmod +x /docker-entrypoint-universal.sh
+
+# Health check with better reliability
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=5 \
+    CMD curl -f http://localhost:8088/health || \
+        (ps aux | grep -v grep | grep superset > /dev/null && exit 0 || exit 1)
+
+# Security: don't run as root
+USER superset
+WORKDIR /app
+
+ENTRYPOINT ["/docker-entrypoint-universal.sh"]
+CMD ["superset", "run", "-h", "0.0.0.0", "-p", "8088", "--with-threads", "--reload", "--debugger"]

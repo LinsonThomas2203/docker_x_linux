@@ -1,0 +1,130 @@
+version: "3.8"
+services:
+  postgres_db_dev:
+    image: postgres:15
+    container_name: postgres_db_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dev_admin
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: datastack_dev
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+      - ../shared/configs/init-dev.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+    networks:
+      - datastack_dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dev_admin -d datastack_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  redis_dev:
+    image: redis:7-alpine
+    container_name: redis_dev
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - redis_dev_data:/data
+    networks:
+      - datastack_dev
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+
+  pgadmin_dev:
+    image: dpage/pgadmin4
+    container_name: pgadmin_dev
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: dev@datastack.local
+      PGADMIN_DEFAULT_PASSWORD: dev_admin_pass
+      PGADMIN_CONFIG_SERVER_MODE: 'False'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+    ports:
+      - "5051:80"
+    volumes:
+      - pgadmin_dev_data:/var/lib/pgadmin
+      - ../shared/configs/servers.json:/pgadmin4/servers.json
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+    networks:
+      - datastack_dev
+
+  superset_dev:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset
+    container_name: superset_dev
+    restart: unless-stopped
+    ports:
+      - "8089:8088"
+    environment:
+      SUPERSET_LOAD_EXAMPLES: "yes"
+      SUPERSET_SECRET_KEY: "dev-secret-key-change-in-prod"
+      FLASK_ENV: "development"
+      SUPERSET_ENV: "development"
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: dev_admin
+      DATABASE_PASSWORD: dev_password
+      DATABASE_HOST: postgres_db_dev
+      DATABASE_PORT: 5432
+      DATABASE_DB: datastack_dev
+      REDIS_HOST: redis_dev
+      REDIS_PORT: 6379
+    volumes:
+      - superset_dev_data:/app/superset_home
+      - ../shared/configs/superset_config_dev.py:/app/pythonpath/superset_config.py
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+      redis_dev:
+        condition: service_started
+    networks:
+      - datastack_dev
+
+  postgrest_dev:
+    image: postgrest/postgrest
+    container_name: postgrest_dev
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      PGRST_DB_URI: postgres://dev_admin:dev_password@postgres_db_dev:5432/datastack_dev
+      PGRST_DB_ANON_ROLE: api_user
+      PGRST_DB_SCHEMA: api
+      PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:3001
+      PGRST_LOG_LEVEL: info
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+    networks:
+      - datastack_dev
+
+  swagger_dev:
+    image: swaggerapi/swagger-ui
+    container_name: swagger_dev
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    environment:
+      SWAGGER_JSON_URL: http://localhost:3001/
+      API_URL: http://localhost:3001/
+    depends_on:
+      - postgrest_dev
+    networks:
+      - datastack_dev
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:
+  pgadmin_dev_data:
+  superset_dev_data:
+
+networks:
+  datastack_dev:
+    driver: bridge
+    name: datastack_dev

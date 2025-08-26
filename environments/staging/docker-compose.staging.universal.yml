@@ -1,0 +1,152 @@
+version: "3.8"
+services:
+  postgres_db_staging:
+    image: postgres:15
+    container_name: postgres_db_staging
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: staging_admin
+      POSTGRES_PASSWORD: staging_secure_password
+      POSTGRES_DB: datastack_staging
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+      PGUSER: staging_admin
+      # Fix permissions by using host user IDs
+      POSTGRES_HOST_UID: "${HOST_UID:-1000}"
+      POSTGRES_HOST_GID: "${HOST_GID:-1000}"
+    volumes:
+      # Use bind mounts with proper permissions instead of named volumes
+      - ../../volumes/postgres_staging:/var/lib/postgresql/data
+      - ../shared/configs/init-staging.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5434:5432"
+    networks:
+      - datastack_staging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U staging_admin -d datastack_staging"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Run with proper user mapping
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Add init script for permissions
+    entrypoint: |
+      bash -c '
+      # Create postgres user with host UID/GID if it doesn't exist
+      if ! id postgres >/dev/null 2>&1; then
+        groupadd -g $${HOST_GID:-1000} postgres || true
+        useradd -u $${HOST_UID:-1000} -g $${HOST_GID:-1000} -m postgres || true
+      fi
+      # Fix data directory permissions
+      chown -R postgres:postgres /var/lib/postgresql/data || true
+      chmod 700 /var/lib/postgresql/data || true
+      # Start postgres
+      exec docker-entrypoint.sh postgres
+      '
+
+  redis_staging:
+    image: redis:7-alpine
+    container_name: redis_staging
+    restart: unless-stopped
+    ports:
+      - "6381:6379"
+    volumes:
+      - ../../volumes/redis_staging:/data
+    networks:
+      - datastack_staging
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+
+  superset_staging:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset.universal
+    container_name: superset_staging
+    restart: unless-stopped
+    ports:
+      - "8090:8088"
+    environment:
+      SUPERSET_LOAD_EXAMPLES: "no"
+      SUPERSET_SECRET_KEY: "staging-secret-key-use-secure-key"
+      FLASK_ENV: "production"
+      SUPERSET_ENV: "staging"
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: staging_admin
+      DATABASE_PASSWORD: staging_secure_password
+      DATABASE_HOST: postgres_db_staging
+      DATABASE_PORT: 5432
+      DATABASE_DB: datastack_staging
+      REDIS_HOST: redis_staging
+      REDIS_PORT: 6379
+      # Pass host user IDs for permission mapping
+      HOST_UID: "${HOST_UID:-1000}"
+      HOST_GID: "${HOST_GID:-1000}"
+    volumes:
+      - ../../volumes/superset_staging:/app/superset_home
+      - ../shared/configs/superset_config_staging.py:/app/pythonpath/superset_config.py
+    depends_on:
+      postgres_db_staging:
+        condition: service_healthy
+      redis_staging:
+        condition: service_started
+    networks:
+      - datastack_staging
+
+  postgrest_staging:
+    image: postgrest/postgrest
+    container_name: postgrest_staging
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      PGRST_DB_URI: postgres://staging_admin:staging_secure_password@postgres_db_staging:5432/datastack_staging
+      PGRST_DB_ANON_ROLE: api_user
+      PGRST_DB_SCHEMA: api
+      PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:3002
+      PGRST_LOG_LEVEL: info
+    depends_on:
+      postgres_db_staging:
+        condition: service_healthy
+    networks:
+      - datastack_staging
+
+  prometheus_staging:
+    image: prom/prometheus:latest
+    container_name: prometheus_staging
+    restart: unless-stopped
+    ports:
+      - "9091:9090"
+    volumes:
+      - ../../volumes/prometheus_data:/prometheus
+      - ../shared/configs/prometheus.yml:/etc/prometheus/prometheus.yml
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+    networks:
+      - datastack_staging
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+
+  grafana_staging:
+    image: grafana/grafana:latest
+    container_name: grafana_staging
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: staging_grafana_password
+    volumes:
+      - ../../volumes/grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus_staging
+    networks:
+      - datastack_staging
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+
+# Use bind mounts to avoid Docker volume permission issues
+volumes: {}
+
+networks:
+  datastack_staging:
+    driver: bridge
+    name: datastack_staging

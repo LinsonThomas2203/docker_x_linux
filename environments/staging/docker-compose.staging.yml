@@ -1,0 +1,166 @@
+version: "3.8"
+services:
+  postgres_db_staging:
+    image: postgres:15
+    container_name: postgres_db_staging
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: staging_admin
+      POSTGRES_PASSWORD: staging_secure_pass_2024
+      POSTGRES_DB: datastack_staging
+    volumes:
+      - postgres_staging_data:/var/lib/postgresql/data
+      - ../shared/configs/postgresql-staging.conf:/etc/postgresql/postgresql.conf
+      - ../shared/configs/init-staging.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5434:5432"
+    networks:
+      - datastack_staging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U staging_admin -d datastack_staging"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+        reservations:
+          cpus: '1.0'
+          memory: 1G
+
+  redis_staging:
+    image: redis:7-alpine
+    container_name: redis_staging
+    restart: unless-stopped
+    ports:
+      - "6381:6379"
+    volumes:
+      - redis_staging_data:/data
+      - ../shared/configs/redis-staging.conf:/usr/local/etc/redis/redis.conf
+    networks:
+      - datastack_staging
+    command: redis-server /usr/local/etc/redis/redis.conf
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 512M
+
+  pgadmin_staging:
+    image: dpage/pgadmin4
+    container_name: pgadmin_staging
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@datastack-staging.local
+      PGADMIN_DEFAULT_PASSWORD: staging_admin_pass_2024
+      PGADMIN_CONFIG_SERVER_MODE: 'True'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'True'
+    ports:
+      - "5052:80"
+    volumes:
+      - pgadmin_staging_data:/var/lib/pgadmin
+    depends_on:
+      postgres_db_staging:
+        condition: service_healthy
+    networks:
+      - datastack_staging
+
+  superset_staging:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset
+    container_name: superset_staging
+    restart: unless-stopped
+    ports:
+      - "8090:8088"
+    environment:
+      SUPERSET_LOAD_EXAMPLES: "no"
+      SUPERSET_SECRET_KEY: "staging-secret-key-complex-2024"
+      FLASK_ENV: "production"
+      SUPERSET_ENV: "staging"
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: staging_admin
+      DATABASE_PASSWORD: staging_secure_pass_2024
+      DATABASE_HOST: postgres_db_staging
+      DATABASE_PORT: 5432
+      DATABASE_DB: datastack_staging
+      REDIS_HOST: redis_staging
+      REDIS_PORT: 6379
+    volumes:
+      - superset_staging_data:/app/superset_home
+      - ../shared/configs/superset_config_staging.py:/app/pythonpath/superset_config.py
+    depends_on:
+      postgres_db_staging:
+        condition: service_healthy
+      redis_staging:
+        condition: service_started
+    networks:
+      - datastack_staging
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+
+  postgrest_staging:
+    image: postgrest/postgrest
+    container_name: postgrest_staging
+    restart: unless-stopped
+    ports:
+      - "3002:3000"
+    environment:
+      PGRST_DB_URI: postgres://staging_admin:staging_secure_pass_2024@postgres_db_staging:5432/datastack_staging
+      PGRST_DB_ANON_ROLE: api_user
+      PGRST_DB_SCHEMA: api
+      PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:3002
+      PGRST_LOG_LEVEL: warn
+      PGRST_MAX_ROWS: 1000
+    depends_on:
+      postgres_db_staging:
+        condition: service_healthy
+    networks:
+      - datastack_staging
+
+  swagger_staging:
+    image: swaggerapi/swagger-ui
+    container_name: swagger_staging
+    restart: unless-stopped
+    ports:
+      - "8083:8080"
+    environment:
+      SWAGGER_JSON_URL: http://localhost:3002/
+    depends_on:
+      - postgrest_staging
+    networks:
+      - datastack_staging
+
+  prometheus_staging:
+    image: prom/prometheus:latest
+    container_name: prometheus_staging
+    restart: unless-stopped
+    ports:
+      - "9091:9090"
+    volumes:
+      - ../shared/configs/prometheus-staging.yml:/etc/prometheus/prometheus.yml
+      - prometheus_staging_data:/prometheus
+    networks:
+      - datastack_staging
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+
+volumes:
+  postgres_staging_data:
+  redis_staging_data:
+  pgadmin_staging_data:
+  superset_staging_data:
+  prometheus_staging_data:
+
+networks:
+  datastack_staging:
+    driver: bridge
+    name: datastack_staging

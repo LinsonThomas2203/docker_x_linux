@@ -1,0 +1,125 @@
+{
+  "timestamp": "2025-08-25T23:12:51.133168",
+  "basic_dockerfile": {
+    "status": "ANALYZED",
+    "base_image": "apache/superset:latest",
+    "packages": {
+      "apt_packages": [],
+      "pip_packages": [
+        "--no-cache-dir"
+      ]
+    },
+    "best_practices": {
+      "uses_no_cache_dir": true,
+      "cleans_apt_cache": false,
+      "minimizes_layers": true,
+      "uses_specific_versions": false,
+      "sets_user": false,
+      "has_healthcheck": false,
+      "optimizes_build_context": false
+    },
+    "compatibility_issues": [
+      {
+        "type": "ARM64_COMPATIBILITY",
+        "message": "Missing PostgreSQL development libraries for ARM64 builds"
+      },
+      {
+        "type": "BUILD_DEPENDENCIES",
+        "message": "psycopg2 source build requires build-essential"
+      },
+      {
+        "type": "NO_FALLBACK",
+        "message": "No fallback strategy for psycopg2 installation"
+      }
+    ],
+    "recommendations": []
+  },
+  "universal_dockerfile": {
+    "status": "ANALYZED",
+    "base_image": "apache/superset:latest",
+    "packages": {
+      "apt_packages": [],
+      "pip_packages": [
+        "--no-cache-dir",
+        "--no-cache-dir",
+        "--no-cache-dir"
+      ]
+    },
+    "best_practices": {
+      "uses_no_cache_dir": true,
+      "cleans_apt_cache": true,
+      "minimizes_layers": false,
+      "uses_specific_versions": false,
+      "sets_user": true,
+      "has_healthcheck": false,
+      "optimizes_build_context": false
+    },
+    "compatibility_issues": [],
+    "security_features": {
+      "runs_as_non_root": true,
+      "uses_gosu": true,
+      "creates_app_user": true,
+      "sets_proper_permissions": true,
+      "handles_signals": true
+    },
+    "multi_arch_readiness": {
+      "has_build_deps": true,
+      "has_postgresql_libs": true,
+      "uses_fallback_strategy": true,
+      "compatible_base_image": true
+    },
+    "recommendations": []
+  },
+  "optimized_dockerfiles": {
+    "basic_optimized": "FROM apache/superset:latest\n\n# Install psycopg2 with fallback strategy for maximum compatibility\nRUN pip install --no-cache-dir --upgrade pip && \\\n    pip install --no-cache-dir psycopg2-binary || \\\n    (apt-get update && \\\n     apt-get install -y build-essential libpq-dev && \\\n     pip install --no-cache-dir psycopg2 && \\\n     apt-get remove -y build-essential && \\\n     apt-get autoremove -y && \\\n     rm -rf /var/lib/apt/lists/*)\n\n# Health check for the service\nHEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \\\n    CMD curl -f http://localhost:8088/health || exit 1\n",
+    "universal_optimized": "FROM apache/superset:latest\n\n# Switch to root for system modifications\nUSER root\n\n# Install system dependencies with multi-arch support\nRUN apt-get update && apt-get install -y \\\n    build-essential \\\n    libpq-dev \\\n    postgresql-client \\\n    curl \\\n    gosu \\\n    && rm -rf /var/lib/apt/lists/* \\\n    && apt-get clean\n\n# Install psycopg2 with comprehensive fallback strategy\nRUN pip install --no-cache-dir --upgrade pip setuptools wheel && \\\n    pip install --no-cache-dir psycopg2-binary || \\\n    pip install --no-cache-dir psycopg2 || \\\n    (pip install --no-cache-dir --no-binary psycopg2 psycopg2)\n\n# Create superset user with flexible UID/GID for cross-platform compatibility\nRUN groupadd -g 1000 superset 2>/dev/null || true && \\\n    useradd -u 1000 -g 1000 -m -s /bin/bash superset 2>/dev/null || true\n\n# Create directories with proper ownership\nRUN mkdir -p /app/superset_home /app/pythonpath && \\\n    chown -R superset:superset /app && \\\n    chmod -R 755 /app\n\n# Create enhanced entrypoint script with better error handling\nCOPY <<EOF /docker-entrypoint-universal.sh\n#!/bin/bash\nset -e\n\n# Enhanced logging\nlog() {\n    echo \"[$(date +'%Y-%m-%d %H:%M:%S')] $*\"\n}\n\n# Get host user/group IDs from mounted volume if available\nHOST_UID=\\$(stat -c '%u' /app/superset_home 2>/dev/null || echo 1000)\nHOST_GID=\\$(stat -c '%g' /app/superset_home 2>/dev/null || echo 1000)\n\nlog \"Setting up user permissions (UID: \\$HOST_UID, GID: \\$HOST_GID)\"\n\n# Update superset user to match host permissions\ngroupmod -g \\$HOST_GID superset 2>/dev/null || true\nusermod -u \\$HOST_UID -g \\$HOST_GID superset 2>/dev/null || true\n\n# Fix ownership of all superset directories\nchown -R superset:superset /app/superset_home /app/pythonpath 2>/dev/null || true\nchmod -R 755 /app/superset_home /app/pythonpath 2>/dev/null || true\n\n# Set up environment\nexport PYTHONPATH=\"/app/pythonpath:\\$PYTHONPATH\"\nexport SUPERSET_HOME=\"/app/superset_home\"\n\n# Test database connectivity before initialization\nlog \"Testing database connectivity...\"\npython3 -c \"\nimport os, time, sys\ntry:\n    import psycopg2\n    log('psycopg2 imported successfully')\n    if os.getenv('DATABASE_HOST'):\n        conn_str = f'postgresql://{\\os.getenv(\"DATABASE_USER\")}:{\\os.getenv(\"DATABASE_PASSWORD\")}@{\\os.getenv(\"DATABASE_HOST\")}:{\\os.getenv(\"DATABASE_PORT\", \"5432\")}/{\\os.getenv(\"DATABASE_DB\")}'\n        # Wait for database to be ready\n        for i in range(30):\n            try:\n                conn = psycopg2.connect(conn_str)\n                conn.close()\n                print('Database connection successful')\n                break\n            except Exception as e:\n                if i == 29:\n                    print(f'Database connection failed after 30 attempts: {e}')\n                    sys.exit(1)\n                time.sleep(2)\nexcept Exception as e:\n    print(f'psycopg2 test failed: {e}')\n    sys.exit(1)\n\" 2>/dev/null || log \"Database connectivity test skipped (no DATABASE_HOST)\"\n\n# Initialize Superset if needed\nif [ ! -f \"/app/superset_home/.initialized\" ]; then\n    log \"Initializing Superset...\"\n    gosu superset superset db upgrade\n    gosu superset superset fab create-admin \\\n        --username admin \\\n        --firstname Superset \\\n        --lastname Admin \\\n        --email admin@superset.com \\\n        --password admin 2>/dev/null || log \"Admin user creation skipped (may already exist)\"\n    \n    # Load examples only if requested\n    if [ \"\\${SUPERSET_LOAD_EXAMPLES:-no}\" = \"yes\" ]; then\n        log \"Loading example data...\"\n        gosu superset superset load_examples || log \"Example loading failed (continuing anyway)\"\n    fi\n    \n    gosu superset superset init\n    touch /app/superset_home/.initialized\n    log \"Superset initialization completed\"\nfi\n\nlog \"Starting Superset server...\"\n# Start superset as the correct user\nexec gosu superset \"\\$@\"\nEOF\n\nRUN chmod +x /docker-entrypoint-universal.sh\n\n# Health check with better reliability\nHEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=5 \\\n    CMD curl -f http://localhost:8088/health || \\\n        (ps aux | grep -v grep | grep superset > /dev/null && exit 0 || exit 1)\n\n# Security: don't run as root\nUSER superset\nWORKDIR /app\n\nENTRYPOINT [\"/docker-entrypoint-universal.sh\"]\nCMD [\"superset\", \"run\", \"-h\", \"0.0.0.0\", \"-p\", \"8088\", \"--with-threads\", \"--reload\", \"--debugger\"]\n"
+  },
+  "recommendations": [
+    {
+      "category": "CROSS_PLATFORM_COMPATIBILITY",
+      "priority": "HIGH",
+      "title": "Enhance Multi-Architecture Support",
+      "description": "Current Dockerfiles may have compatibility issues on ARM64 systems (Apple Silicon, ARM servers)",
+      "actions": [
+        "Add build-essential and libpq-dev for source compilation fallback",
+        "Use multi-stage builds to reduce final image size",
+        "Test builds with --platform=linux/arm64 and --platform=linux/amd64"
+      ]
+    },
+    {
+      "category": "RELIABILITY",
+      "priority": "HIGH",
+      "title": "Improve Installation Resilience",
+      "description": "Add fallback strategies for psycopg2 installation to handle various system configurations",
+      "actions": [
+        "Use psycopg2-binary as primary with psycopg2 source as fallback",
+        "Add proper error handling in installation scripts",
+        "Include health checks to verify installation success"
+      ]
+    },
+    {
+      "category": "SECURITY",
+      "priority": "MEDIUM",
+      "title": "Security Hardening",
+      "description": "Enhance container security practices",
+      "actions": [
+        "Run services as non-root user",
+        "Use gosu for proper privilege dropping",
+        "Set proper file permissions and ownership",
+        "Add security scanning to CI/CD pipeline"
+      ]
+    },
+    {
+      "category": "PERFORMANCE",
+      "priority": "MEDIUM",
+      "title": "Optimize Build Performance",
+      "description": "Reduce build time and image size",
+      "actions": [
+        "Use .dockerignore to exclude unnecessary files",
+        "Combine RUN commands to reduce layers",
+        "Clean package manager caches",
+        "Use specific package versions to enable better caching"
+      ]
+    }
+  ]
+}

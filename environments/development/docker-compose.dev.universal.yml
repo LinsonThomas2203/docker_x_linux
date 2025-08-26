@@ -1,0 +1,167 @@
+version: "3.8"
+services:
+  postgres_db_dev:
+    image: postgres:15
+    container_name: postgres_db_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dev_admin
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: datastack_dev
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8"
+      PGUSER: dev_admin
+      # Fix permissions by using host user IDs
+      POSTGRES_HOST_UID: "${UID:-1000}"
+      POSTGRES_HOST_GID: "${GID:-1000}"
+    volumes:
+      # Use bind mounts with proper permissions instead of named volumes
+      - ../../volumes/postgres_dev:/var/lib/postgresql/data
+      - ../shared/configs/init-dev.sql:/docker-entrypoint-initdb.d/init.sql
+    ports:
+      - "5433:5432"
+    networks:
+      - datastack_dev
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dev_admin -d datastack_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Run with proper user mapping
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Add init script for permissions
+    entrypoint: |
+      bash -c '
+      # Create postgres user with host UID/GID if it doesn't exist
+      if ! id postgres >/dev/null 2>&1; then
+        groupadd -g $${HOST_GID:-1000} postgres || true
+        useradd -u $${HOST_UID:-1000} -g $${HOST_GID:-1000} -m postgres || true
+      fi
+      # Fix data directory permissions
+      chown -R postgres:postgres /var/lib/postgresql/data || true
+      chmod 700 /var/lib/postgresql/data || true
+      # Start postgres
+      exec docker-entrypoint.sh postgres
+      '
+
+  redis_dev:
+    image: redis:7-alpine
+    container_name: redis_dev
+    restart: unless-stopped
+    ports:
+      - "6380:6379"
+    volumes:
+      - ../../volumes/redis_dev:/data
+    networks:
+      - datastack_dev
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+
+  pgadmin_dev:
+    image: dpage/pgladmin4
+    container_name: pgadmin_dev
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: dev@datastack.local
+      PGLADMIN_DEFAULT_PASSWORD: dev_admin_pass
+      PGLADMIN_CONFIG_SERVER_MODE: 'False'
+      PGLADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'False'
+      # Fix permissions
+      PGLADMIN_SETUP_EMAIL: dev@datastack.local
+      PGLADMIN_SETUP_PASSWORD: dev_admin_pass
+    ports:
+      - "5051:80"
+    volumes:
+      - ../../volumes/pgadmin_dev:/var/lib/pgadmin
+      - ../shared/configs/servers.json:/pgladmin4/servers.json
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+    networks:
+      - datastack_dev
+    # Use entrypoint to fix permissions
+    entrypoint: |
+      bash -c '
+      # Create pgadmin user with proper permissions
+      groupadd -g 5050 pgadmin || true
+      useradd -u 5050 -g 5050 -m pgladmin || true
+      # Fix ownership of pgladmin directory
+      chown -R pgladmin:pgladmin /var/lib/pgladmin || true
+      chmod -R 755 /var/lib/pgladmin || true
+      # Start pgladmin
+      exec /entrypoint.sh
+      '
+
+  superset_dev:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset.universal
+    container_name: superset_dev
+    restart: unless-stopped
+    ports:
+      - "8089:8088"
+    environment:
+      SUPERSET_LOAD_EXAMPLES: "yes"
+      SUPERSET_SECRET_KEY: "dev-secret-key-change-in-prod"
+      FLASK_ENV: "development"
+      SUPERSET_ENV: "development"
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: dev_admin
+      DATABASE_PASSWORD: dev_password
+      DATABASE_HOST: postgres_db_dev
+      DATABASE_PORT: 5432
+      DATABASE_DB: datastack_dev
+      REDIS_HOST: redis_dev
+      REDIS_PORT: 6379
+      # Pass host user IDs for permission mapping
+      HOST_UID: "${HOST_UID:-1000}"
+      HOST_GID: "${HOST_GID:-1000}"
+    volumes:
+      - ../../volumes/superset_dev:/app/superset_home
+      - ../shared/configs/superset_config_dev.py:/app/pythonpath/superset_config.py
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+      redis_dev:
+        condition: service_started
+    networks:
+      - datastack_dev
+
+  postgrest_dev:
+    image: postgrest/postgrest
+    container_name: postgrest_dev
+    restart: unless-stopped
+    ports:
+      - "3001:3000"
+    environment:
+      PGRST_DB_URI: postgres://dev_admin:dev_password@postgres_db_dev:5432/datastack_dev
+      PGRST_DB_ANON_ROLE: api_user
+      PGRST_DB_SCHEMA: api
+      PGRST_OPENAPI_SERVER_PROXY_URI: http://localhost:3001
+      PGRST_LOG_LEVEL: info
+    depends_on:
+      postgres_db_dev:
+        condition: service_healthy
+    networks:
+      - datastack_dev
+
+  swagger_dev:
+    image: swaggerapi/swagger-ui
+    container_name: swagger_dev
+    restart: unless-stopped
+    ports:
+      - "8082:8080"
+    environment:
+      SWAGGER_JSON_URL: http://localhost:3001/
+      API_URL: http://localhost:3001/
+    depends_on:
+      - postgrest_dev
+    networks:
+      - datastack_dev
+
+# Use bind mounts to avoid Docker volume permission issues
+volumes: {}
+
+networks:
+  datastack_dev:
+    driver: bridge
+    name: datastack_dev

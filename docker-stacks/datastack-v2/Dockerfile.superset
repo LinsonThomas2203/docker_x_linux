@@ -1,0 +1,4 @@
+FROM apache/superset:latest
+
+# Install psycopg2 for PostgreSQL
+RUN pip install --no-cache-dir psycopg2-binary

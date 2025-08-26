@@ -1,0 +1,204 @@
+{
+  "timestamp": "2025-08-25T23:12:45.759656",
+  "system_info": {
+    "platform": "Linux-5.4.258-1.el7.elrepo.x86_64-x86_64-with-glibc2.35",
+    "system": "Linux",
+    "machine": "x86_64",
+    "processor": "x86_64",
+    "architecture": [
+      "64bit",
+      "ELF"
+    ],
+    "python_version": "3.10.10",
+    "python_implementation": "CPython",
+    "libc_ver": [
+      "glibc",
+      "2.35"
+    ],
+    "linux_distro": {
+      "name": "Ubuntu",
+      "version": "22.04",
+      "codename": "jammy"
+    }
+  },
+  "python_environment": {
+    "python_executable": "/opt/conda/envs/mgx-chat/bin/python3",
+    "python_path": [
+      "/workspace/uploads/workspace",
+      "/data/.cache/python/lib/python3.10/site-packages",
+      "/app",
+      "/opt/conda/envs/mgx-chat/lib/python310.zip",
+      "/opt/conda/envs/mgx-chat/lib/python3.10",
+      "/opt/conda/envs/mgx-chat/lib/python3.10/lib-dynload",
+      "/opt/conda/envs/mgx-chat/lib/python3.10/site-packages"
+    ],
+    "pip_available": true,
+    "pip_version": "23.0.1",
+    "venv_support": true,
+    "wheel_support": true
+  },
+  "system_dependencies": {
+    "postgresql_dev_libs": false,
+    "build_tools": true,
+    "compiler": "gcc",
+    "pkg_config": true
+  },
+  "installation_methods": {
+    "psycopg2_binary": {
+      "command": "psycopg2-binary",
+      "description": "Binary wheel (recommended for most cases)",
+      "status": "LIKELY_SUCCESS",
+      "error": null
+    },
+    "psycopg2_source": {
+      "command": "psycopg2",
+      "description": "Source compilation (requires dev libraries)",
+      "status": "LIKELY_FAIL",
+      "error": "  error: subprocess-exited-with-error\n  \n  \u00d7 python setup.py egg_info did not run successfully.\n  \u2502 exit code: 1\n  \u2570\u2500> [23 lines of output]\n      running egg_info\n      creating /tmp/pip-pip-egg-info-niyfyy8o/psycopg2.egg-info\n      writing /tmp/pip-pip-egg-info-niyfyy8o/psycopg2.egg-info/PKG-INFO\n      writing dependency_links to /tmp/pip-pip-egg-info-niyfyy8o/psycopg2.egg-info/dependency_links.txt\n      writing top-level names to /tmp/pip-pip-egg-info-niyfyy8o/psycopg2.egg-info/top_level.txt\n      writing manifest file '/tmp/pip-pip-egg-info-niyfyy8o/psycopg2.egg-info/SOURCES.txt'\n      \n      Error: pg_config executable not found.\n      \n      pg_config is required to build psycopg2 from source.  Please add the directory\n      containing pg_config to the $PATH or specify the full executable path with the\n      option:\n      \n          python setup.py build_ext --pg-config /path/to/pg_config build ...\n      \n      or with the pg_config option in 'setup.cfg'.\n      \n      If you prefer to avoid building psycopg2 from source, please install the PyPI\n      'psycopg2-binary' package instead.\n      \n      For further information please check the 'doc/src/install.rst' file (also at\n      <https://www.psycopg.org/docs/install.html>).\n      \n      [end of output]\n  \n  note: This error originates from a subprocess, and is likely not a problem with pip.\nerror: metadata-generation-failed\n\n\u00d7 Encountered error while generating package metadata.\n\u2570\u2500> See above for output.\n\nnote: This is an issue with the package mentioned above, not pip.\nhint: See above for details.\n\n[notice] A new release of pip is available: 25.0.1 -> 25.2\n[notice] To update, run: pip install --upgrade pip\n"
+    },
+    "psycopg2_no_binary": {
+      "command": "psycopg2 --no-binary psycopg2",
+      "description": "Force source compilation",
+      "status": "LIKELY_FAIL",
+      "error": "DEPRECATION: --no-binary currently disables reading from the cache of locally built wheels. In the future --no-binary will not influence the wheel cache. pip 23.1 will enforce this behaviour change. A possible replacement is to use the --no-cache-dir option. You can use the flag --use-feature=no-binary-enable-wheel-cache to test the upcoming behaviour. Discussion can be found at https://github.com/pypa/pip/issues/11453\n  error: subprocess-exited-with-error\n  \n  \u00d7 python setup.py egg_info did not run successfully.\n  \u2502 exit code: 1\n  \u2570\u2500> [23 lines of output]\n      running egg_info\n      creating /tmp/pip-pip-egg-info-mb_s4c8w/psycopg2.egg-info\n      writing /tmp/pip-pip-egg-info-mb_s4c8w/psycopg2.egg-info/PKG-INFO\n      writing dependency_links to /tmp/pip-pip-egg-info-mb_s4c8w/psycopg2.egg-info/dependency_links.txt\n      writing top-level names to /tmp/pip-pip-egg-info-mb_s4c8w/psycopg2.egg-info/top_level.txt\n      writing manifest file '/tmp/pip-pip-egg-info-mb_s4c8w/psycopg2.egg-info/SOURCES.txt'\n      \n      Error: pg_config executable not found.\n      \n      pg_config is required to build psycopg2 from source.  Please add the directory\n      containing pg_config to the $PATH or specify the full executable path with the\n      option:\n      \n          python setup.py build_ext --pg-config /path/to/pg_config build ...\n      \n      or with the pg_config option in 'setup.cfg'.\n      \n      If you prefer to avoid building psycopg2 from source, please install the PyPI\n      'psycopg2-binary' package instead.\n      \n      For further information please check the 'doc/src/install.rst' file (also at\n      <https://www.psycopg.org/docs/install.html>).\n      \n      [end of output]\n  \n  note: This error originates from a subprocess, and is likely not a problem with pip.\nerror: metadata-generation-failed\n\n\u00d7 Encountered error while generating package metadata.\n\u2570\u2500> See above for output.\n\nnote: This is an issue with the package mentioned above, not pip.\nhint: See above for details.\n\n[notice] A new release of pip is available: 25.0.1 -> 25.2\n[notice] To update, run: pip install --upgrade pip\n"
+    }
+  },
+  "database_compatibility": {
+    "drivers": {
+      "psycopg2": {
+        "postgresql_versions": [
+          "9.6",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16"
+        ],
+        "features": [
+          "connection_pooling",
+          "async_support",
+          "copy_support",
+          "json_support"
+        ],
+        "compatibility": "HIGH"
+      },
+      "psycopg2_binary": {
+        "postgresql_versions": [
+          "9.6",
+          "10",
+          "11",
+          "12",
+          "13",
+          "14",
+          "15",
+          "16"
+        ],
+        "features": [
+          "connection_pooling",
+          "async_support",
+          "copy_support",
+          "json_support"
+        ],
+        "compatibility": "HIGH",
+        "notes": "Pre-compiled, no build dependencies needed"
+      }
+    },
+    "existing_installation": {
+      "installed": false,
+      "version": null,
+      "location": null,
+      "binary_type": null
+    }
+  },
+  "architecture_compatibility": {
+    "current_arch": "x86_64",
+    "supported_wheels": [],
+    "compilation_needed": false,
+    "cross_compilation": false,
+    "wheels_available": true,
+    "compilation_support": "EXCELLENT"
+  },
+  "recommendations": [
+    {
+      "priority": "PRIMARY",
+      "method": "psycopg2-binary",
+      "command": "pip install psycopg2-binary",
+      "description": "Recommended for most users - pre-compiled binary wheel",
+      "pros": [
+        "No build dependencies",
+        "Fast installation",
+        "Works on most systems"
+      ],
+      "cons": [
+        "Slightly larger size",
+        "May not work on very old systems"
+      ]
+    },
+    {
+      "priority": "ALTERNATIVE",
+      "method": "System packages + source build",
+      "command": "sudo apt-get install libpq-dev python3-dev && pip install psycopg2",
+      "description": "For Ubuntu/Debian systems preferring source builds",
+      "pros": [
+        "System integration",
+        "Latest features"
+      ],
+      "cons": [
+        "Requires dev packages",
+        "Longer build time"
+      ]
+    },
+    {
+      "priority": "ALTERNATIVE",
+      "method": "RPM packages + source build",
+      "command": "sudo yum install postgresql-devel python3-devel && pip install psycopg2",
+      "description": "For RHEL/CentOS/Fedora systems",
+      "pros": [
+        "System integration",
+        "Package manager managed"
+      ],
+      "cons": [
+        "Requires admin privileges",
+        "Distribution specific"
+      ]
+    },
+    {
+      "priority": "FALLBACK",
+      "method": "Conda installation",
+      "command": "conda install psycopg2",
+      "description": "For systems where pip installation fails",
+      "pros": [
+        "Handles dependencies automatically",
+        "Works in isolated environments"
+      ],
+      "cons": [
+        "Requires Conda/Anaconda",
+        "May be outdated"
+      ]
+    }
+  ],
+  "dockerfile_optimizations": [
+    {
+      "type": "MULTI_STAGE_BUILD",
+      "title": "Use Multi-Stage Build for Smaller Images",
+      "dockerfile_snippet": "\n# Build stage\nFROM apache/superset:latest as builder\nUSER root\nRUN apt-get update && apt-get install -y build-essential libpq-dev\nRUN pip install --no-cache-dir psycopg2\n\n# Runtime stage  \nFROM apache/superset:latest\nUSER root\nRUN apt-get update && apt-get install -y libpq5 && rm -rf /var/lib/apt/lists/*\nCOPY --from=builder /usr/local/lib/python*/site-packages/psycopg2* /usr/local/lib/python*/site-packages/\nUSER superset\n",
+      "benefits": [
+        "Smaller final image",
+        "No build tools in production",
+        "Better security"
+      ]
+    },
+    {
+      "type": "ARM64_COMPATIBILITY",
+      "title": "Enhanced ARM64 Support",
+      "dockerfile_snippet": "\nFROM apache/superset:latest\nUSER root\n\n# Install dependencies with ARM64 compatibility\nRUN apt-get update && \\\n    DEBIAN_FRONTEND=noninteractive apt-get install -y \\\n    build-essential \\\n    libpq-dev \\\n    postgresql-client \\\n    && rm -rf /var/lib/apt/lists/*\n\n# Install psycopg2 with architecture detection\nRUN if [ \"$(uname -m)\" = \"aarch64\" ]; then \\\n        pip install --no-cache-dir psycopg2-binary || \\\n        pip install --no-cache-dir psycopg2; \\\n    else \\\n        pip install --no-cache-dir psycopg2-binary; \\\n    fi\n",
+      "benefits": [
+        "Works on both x86_64 and ARM64",
+        "Automatic architecture detection",
+        "Fallback strategy"
+      ]
+    }
+  ]
+}

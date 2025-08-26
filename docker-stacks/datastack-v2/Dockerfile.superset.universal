@@ -1,0 +1,73 @@
+FROM apache/superset:latest
+
+# Switch to root for system modifications
+USER root
+
+# Install system dependencies and build tools
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libpq-dev \
+    postgresql-client \
+    sudo \
+    gosu \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install psycopg2 with both binary and source options
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir psycopg2-binary psycopg2 || \
+    pip install --no-cache-dir psycopg2-binary
+
+# Create superset user with flexible UID/GID
+RUN groupadd -g 1000 superset || true && \
+    useradd -u 1000 -g 1000 -m -s /bin/bash superset || true
+
+# Create directories with proper ownership
+RUN mkdir -p /app/superset_home /app/pythonpath && \
+    chown -R superset:superset /app && \
+    chmod -R 755 /app
+
+# Create entrypoint script for dynamic user handling
+RUN cat > /docker-entrypoint-universal.sh << 'EOF'
+#!/bin/bash
+
+# Get host user/group IDs from mounted volume if available
+HOST_UID=$(stat -c '%u' /app/superset_home 2>/dev/null || echo 1000)
+HOST_GID=$(stat -c '%g' /app/superset_home 2>/dev/null || echo 1000)
+
+# Update superset user to match host permissions
+groupmod -g $HOST_GID superset 2>/dev/null || true
+usermod -u $HOST_UID -g $HOST_GID superset 2>/dev/null || true
+
+# Fix ownership of all superset directories
+chown -R superset:superset /app/superset_home /app/pythonpath
+chmod -R 755 /app/superset_home /app/pythonpath
+
+# Ensure database connection works
+export PYTHONPATH="/app/pythonpath:$PYTHONPATH"
+
+# Initialize Superset if needed
+if [ ! -f "/app/superset_home/.initialized" ]; then
+    echo "Initializing Superset..."
+    gosu superset superset db upgrade
+    gosu superset superset fab create-admin \
+        --username admin \
+        --firstname Superset \
+        --lastname Admin \
+        --email admin@superset.com \
+        --password admin || true
+    gosu superset superset load_examples || true
+    gosu superset superset init
+    touch /app/superset_home/.initialized
+fi
+
+# Start superset as the correct user
+exec gosu superset "$@"
+EOF
+
+RUN chmod +x /docker-entrypoint-universal.sh
+
+# Set proper permissions
+RUN chmod 755 /docker-entrypoint-universal.sh
+
+ENTRYPOINT ["/docker-entrypoint-universal.sh"]
+CMD ["superset", "run", "-h", "0.0.0.0", "-p", "8088", "--with-threads", "--reload", "--debugger"]

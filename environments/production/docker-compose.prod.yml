@@ -1,0 +1,288 @@
+version: "3.8"
+services:
+  postgres_db_prod:
+    image: postgres:15
+    container_name: postgres_db_prod
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+      - ../shared/configs/postgresql-prod.conf:/etc/postgresql/postgresql.conf
+      - ../shared/configs/init-prod.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./backups:/backups
+    ports:
+      - "5435:5432"
+    networks:
+      - datastack_prod
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 4G
+        reservations:
+          cpus: '2.0'
+          memory: 2G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis_prod:
+    image: redis:7-alpine
+    container_name: redis_prod
+    restart: always
+    ports:
+      - "6382:6379"
+    volumes:
+      - redis_prod_data:/data
+      - ../shared/configs/redis-prod.conf:/usr/local/etc/redis/redis.conf
+    networks:
+      - datastack_prod
+    command: redis-server /usr/local/etc/redis/redis.conf
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 1G
+        reservations:
+          cpus: '0.5'
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  pgadmin_prod:
+    image: dpage/pgadmin4
+    container_name: pgadmin_prod
+    restart: always
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD}
+      PGADMIN_CONFIG_SERVER_MODE: 'True'
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: 'True'
+      PGADMIN_CONFIG_ENHANCED_COOKIE_PROTECTION: 'True'
+    ports:
+      - "5053:80"
+    volumes:
+      - pgadmin_prod_data:/var/lib/pgadmin
+      - ../shared/configs/pgadmin-prod-config.json:/pgadmin4/config.json
+    depends_on:
+      postgres_db_prod:
+        condition: service_healthy
+    networks:
+      - datastack_prod
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  superset_prod:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset
+    container_name: superset_prod
+    restart: always
+    ports:
+      - "8091:8088"
+    environment:
+      SUPERSET_LOAD_EXAMPLES: "no"
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+      FLASK_ENV: "production"
+      SUPERSET_ENV: "production"
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_HOST: postgres_db_prod
+      DATABASE_PORT: 5432
+      DATABASE_DB: ${POSTGRES_DB}
+      REDIS_HOST: redis_prod
+      REDIS_PORT: 6379
+      SUPERSET_WEBSERVER_TIMEOUT: 300
+      WTF_CSRF_ENABLED: 'True'
+    volumes:
+      - superset_prod_data:/app/superset_home
+      - ../shared/configs/superset_config_prod.py:/app/pythonpath/superset_config.py
+      - ./logs:/app/logs
+    depends_on:
+      postgres_db_prod:
+        condition: service_healthy
+      redis_prod:
+        condition: service_healthy
+    networks:
+      - datastack_prod
+    deploy:
+      resources:
+        limits:
+          cpus: '4.0'
+          memory: 4G
+        reservations:
+          cpus: '2.0'
+          memory: 2G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  superset_worker_prod:
+    build:
+      context: ../../docker-stacks/datastack-v2
+      dockerfile: Dockerfile.superset
+    container_name: superset_worker_prod
+    restart: always
+    environment:
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+      DATABASE_DIALECT: postgresql
+      DATABASE_USER: ${POSTGRES_USER}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      DATABASE_HOST: postgres_db_prod
+      DATABASE_PORT: 5432
+      DATABASE_DB: ${POSTGRES_DB}
+      REDIS_HOST: redis_prod
+      REDIS_PORT: 6379
+    volumes:
+      - superset_prod_data:/app/superset_home
+      - ../shared/configs/superset_config_prod.py:/app/pythonpath/superset_config.py
+    command: celery --app=superset.tasks.celery_app:app worker --pool=prefork -O fair -c 4
+    depends_on:
+      postgres_db_prod:
+        condition: service_healthy
+      redis_prod:
+        condition: service_healthy
+    networks:
+      - datastack_prod
+    deploy:
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+
+  postgrest_prod:
+    image: postgrest/postgrest
+    container_name: postgrest_prod
+    restart: always
+    ports:
+      - "3003:3000"
+    environment:
+      PGRST_DB_URI: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres_db_prod:5432/${POSTGRES_DB}
+      PGRST_DB_ANON_ROLE: api_user
+      PGRST_DB_SCHEMA: api
+      PGRST_OPENAPI_SERVER_PROXY_URI: https://${DOMAIN_NAME}:3003
+      PGRST_LOG_LEVEL: error
+      PGRST_MAX_ROWS: 1000
+      PGRST_PRE_REQUEST: "request.headers.check_rate_limit"
+    depends_on:
+      postgres_db_prod:
+        condition: service_healthy
+    networks:
+      - datastack_prod
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+      replicas: 2
+      update_config:
+        parallelism: 1
+        delay: 10s
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+        max_attempts: 3
+
+  swagger_prod:
+    image: swaggerapi/swagger-ui
+    container_name: swagger_prod
+    restart: always
+    ports:
+      - "8084:8080"
+    environment:
+      SWAGGER_JSON_URL: https://${DOMAIN_NAME}:3003/
+    depends_on:
+      - postgrest_prod
+    networks:
+      - datastack_prod
+
+  prometheus_prod:
+    image: prom/prometheus:latest
+    container_name: prometheus_prod
+    restart: always
+    ports:
+      - "9092:9090"
+    volumes:
+      - ../shared/configs/prometheus-prod.yml:/etc/prometheus/prometheus.yml
+      - prometheus_prod_data:/prometheus
+    networks:
+      - datastack_prod
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/etc/prometheus/console_libraries'
+      - '--web.console.templates=/etc/prometheus/consoles'
+      - '--storage.tsdb.retention.time=30d'
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  grafana_prod:
+    image: grafana/grafana:latest
+    container_name: grafana_prod
+    restart: always
+    ports:
+      - "3010:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_SECURITY_SECRET_KEY: ${GRAFANA_SECRET_KEY}
+    volumes:
+      - grafana_prod_data:/var/lib/grafana
+      - ../shared/configs/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml
+    depends_on:
+      - prometheus_prod
+    networks:
+      - datastack_prod
+
+  nginx_prod:
+    image: nginx:alpine
+    container_name: nginx_prod
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ../shared/configs/nginx-prod.conf:/etc/nginx/nginx.conf
+      - ./ssl:/etc/nginx/ssl
+      - ./logs/nginx:/var/log/nginx
+    depends_on:
+      - superset_prod
+      - postgrest_prod
+      - grafana_prod
+    networks:
+      - datastack_prod
+
+volumes:
+  postgres_prod_data:
+  redis_prod_data:
+  pgadmin_prod_data:
+  superset_prod_data:
+  prometheus_prod_data:
+  grafana_prod_data:
+
+networks:
+  datastack_prod:
+    driver: bridge
+    name: datastack_prod
